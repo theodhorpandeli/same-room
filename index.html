@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Same Room – MVP</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: linear-gradient(135deg, #1f2933, #111827);
+      min-height: 100vh;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .app {
+      max-width: 420px;
+      width: 100%;
+      background: #fff;
+      padding: 24px;
+      border-radius: 20px;
+      box-shadow: 0 20px 40px rgba(0,0,0,.25);
+    }
+    h1,h3,p { text-align: center; }
+    input {
+      width: 95%;
+      padding: 12px;
+      margin-top: 12px;
+      font-size: 16px;
+      border-radius: 12px;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 12px;
+      font-size: 16px;
+      border-radius: 12px;
+    }
+    input { border: 1px solid #ddd; }
+    button { background:#111827; color:#fff; border:none; cursor:pointer; }
+    button.secondary { background:#e5e7eb; color:#111; }
+    .card { border:2px dashed #e5e7eb; padding:28px; border-radius:16px; margin-top:20px; text-align:center; }
+    .hidden { display:none; }
+    .role-hidden { color:#6b7280; font-style:italic; }
+    .timer { font-size:48px; font-weight:bold; }
+    .vote-btn { display:flex; justify-content:space-between; padding:10px; background:#f3f4f6; border-radius:8px; margin-bottom:10px; cursor:pointer; }
+    .disabled { opacity:.5; pointer-events:none; }
+  </style>
+</head>
+<body>
+<div class="app">
+  
+  <!-- RULES -->
+  <div id="rules" class="hidden">
+    <h1>The Same Room</h1>
+    <h3>How to Play</h3>
+    <p><b>Goal:</b> Find who is LOST.</p>
+    <p>Most players are in the same room.<br>One or more players are <b>LOST</b> and don’t know the room.</p>
+    <p><b>Setup:</b></p>
+    <p>• Choose number of players<br>• Choose number of LOST players<br>• Each player secretly checks their role</p>
+    <p><b>Game:</b></p>
+    <p>• Go around and describe the room (1 sentence each)<br>• LOST players try to blend in</p>
+    <p><b>Vote:</b></p>
+    <p>• Pass the phone<br>• Each player votes once<br>• Player(s) with most votes are revealed</p>
+    <button onclick="acceptRules()">Got it, let's play</button>
+  </div>
+
+  <!-- SETUP -->
+  <div id="setup">
+    <button class="secondary" onclick="toggleRules()">Show / Hide Rules</button>
+    <h1>The Same Room</h1>
+    <p>One or more of you is LOST</p>
+    <label>Number of Players</label>
+    <input id="playerCount" type="number" min="3" max="12" value="4" />
+    <label>Number of LOST Players</label>
+    <input id="lostCount" type="number" min="1" value="1" />
+    <button onclick="generatePlayers()">Generate Players</button>
+    <div id="playerInputs"></div>
+    <button onclick="startGame()">Start Game</button>
+  </div>
+
+  <!-- REVEAL -->
+  <div id="reveal" class="hidden">
+    <h3 id="revealName"></h3>
+    <div id="revealCard" class="card role-hidden">Tap to reveal your role</div>
+    <button class="secondary" onclick="nextReveal()">Hide & Pass Phone</button>
+  </div>
+
+  <!-- DECIDE WHEN TO VOTE -->
+  <div id="decide" class="hidden">
+    <h3>Discuss freely</h3>
+    <p>When you are ready, start voting.</p>
+    <button onclick="showVote()">Start Voting</button>
+  </div>
+
+  <!-- VOTE -->
+
+  <div id="vote" class="hidden"></div>
+
+  <!-- RESULT -->
+  <div id="result" class="hidden"></div>
+</div>
+
+<script>
+checkFirstVisit();
+
+const rooms = ["Airport","Classroom","Hospital","Restaurant","Gym","Wedding","Office","Hotel"];
+let players = [];
+let lostIndexes = [];
+let revealIndex = 0;
+let room = "";
+let votes = {};
+let totalVotes = 0;
+let leaderboard = {};
+
+
+function generatePlayers(){
+  const count = +playerCount.value;
+  playerInputs.innerHTML = "";
+  for(let i=1;i<=count;i++){
+    const inp = document.createElement("input");
+    inp.value = `Player ${i}`;
+    inp.className = "player-name";
+    playerInputs.appendChild(inp);
+  }
+}
+
+generatePlayers();
+
+function startGame(){
+  players = [...document.querySelectorAll('.player-name')].map(i=>i.value);
+  players.forEach(p=>leaderboard[p] ??= 0);
+
+  const lostTotal = Math.min(+lostCount.value, players.length-1);
+  lostIndexes = [];
+  while(lostIndexes.length < lostTotal){
+    const r = Math.floor(Math.random()*players.length);
+    if(!lostIndexes.includes(r)) lostIndexes.push(r);
+  }
+
+  room = rooms[Math.floor(Math.random()*rooms.length)];
+  revealIndex = 0;
+  votes = {};
+  hasVoted = false;
+  show('reveal');
+  updateReveal();
+}
+
+function updateReveal(){
+  revealName.textContent = players[revealIndex];
+  revealCard.textContent = "Tap to reveal your role";
+  revealCard.classList.add('role-hidden');
+}
+
+revealCard.onclick = ()=>{
+  revealCard.textContent = lostIndexes.includes(revealIndex) ? "YOU ARE LOST" : room;
+  revealCard.classList.remove('role-hidden');
+};
+
+function nextReveal(){
+  if(revealIndex < players.length-1){ revealIndex++; updateReveal(); }
+  else show('decide');
+}
+
+function showVote(){
+  show('vote');
+  vote.innerHTML = '<h3>Vote who is LOST</h3><p>Pass the phone. Each player votes once.</p>';
+  totalVotes = 0;
+  players.forEach((p,i)=>{
+    votes[i]=0;
+    const b=document.createElement('div');
+    b.className='vote-btn';
+    b.innerHTML=`<span>${p}</span><span id='v-${i}'>0</span>`;
+    b.onclick=()=>{
+      if(totalVotes >= players.length) return;
+      votes[i]++;
+      totalVotes++;
+      document.getElementById(`v-${i}`).textContent=votes[i];
+      b.style.background = '#d1fae5';
+      if(totalVotes >= players.length){
+        document.querySelectorAll('.vote-btn').forEach(x=>x.classList.add('disabled'));
+      }
+    };
+    vote.appendChild(b);
+  });
+  const end=document.createElement('button');
+  end.textContent='Reveal Result';
+  end.onclick=showResult;
+  vote.appendChild(end);
+}
+
+function showResult(){
+  show('result');
+  const votedOut = Object.keys(votes).reduce((a,b)=>votes[a]>votes[b]?a:b);
+  const success = lostIndexes.includes(+votedOut);
+  if(success) lostIndexes.forEach(i=>leaderboard[players[i]]++);
+
+  const board = Object.entries(leaderboard)
+    .sort((a,b)=>b[1]-a[1])
+    .map(([p,s])=>`<li>${p}: ${s}</li>`).join('');
+
+  result.innerHTML = `
+    <h3>Result</h3>
+    <p>LOST players: <b>${lostIndexes.map(i=>players[i]).join(', ')}</b></p>
+    <p>Most voted: <b>${players[votedOut]}</b></p>
+    <p>Room: <b>${room}</b></p>
+    <h3>Leaderboard</h3>
+    <ul>${board}</ul>
+    <button onclick='startGame()'>Next Round</button>`;
+}
+
+function show(id){
+  ['setup','reveal','decide','vote','result'].forEach(s=>document.getElementById(s).classList.add('hidden'));
+  document.getElementById(id).classList.remove('hidden');
+}
+
+function checkFirstVisit(){
+  if(!localStorage.getItem('tsr_rules_seen')){
+    show('rules');
+  } else {
+    show('setup');
+  }
+}
+
+function acceptRules(){
+  localStorage.setItem('tsr_rules_seen','true');
+  toggleRules();
+  show('setup');
+}
+
+function toggleRules(){
+  const rules = document.getElementById('rules');
+  const setup = document.getElementById('setup');
+  if(rules.classList.contains('hidden')){
+    rules.classList.remove('hidden');
+    setup.classList.add('hidden');
+  } else {
+    rules.classList.add('hidden');
+    setup.classList.remove('hidden');
+  }
+}
+
+</script>
+</body>
+</html>
